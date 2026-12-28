@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spherical Harmonics Explorer</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{--bg:#0e1117;--glass:#161b27cc;--line:#2a3347;--ink:#e8ecf4;--mut:#94a0b8;--acc:#ba55d3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+button,select{background:#1a2030;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--acc);background:#2d1c40}
+input[type=range]{width:100%;accent-color:var(--acc)}
+#app{display:grid;grid-template-columns:minmax(0,3fr) minmax(300px,1fr);height:100vh}
+#stage{position:relative;min-width:0;overflow:hidden;touch-action:none}
+#stage>canvas{display:block}
+aside{overflow-y:auto;padding:14px;background:var(--glass);backdrop-filter:blur(14px);border-left:1px solid var(--line)}
+section{margin-bottom:16px}h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.step{display:grid;grid-template-columns:28px 34px 1fr 34px;gap:6px;align-items:center;margin-bottom:6px}
+#eq{position:absolute;left:12px;top:12px;max-width:calc(100% - 24px);overflow:auto;max-height:42%;padding:8px 14px;background:var(--glass);border:1px solid var(--line);border-radius:12px;font-size:14px}
+#eq .katex-display{margin:.35em 0;text-align:left}#eq .katex-display>.katex{text-align:left}
+#eq small{color:#ffd166;display:block}
+.axis{position:absolute;pointer-events:none;color:var(--mut);transform:translate(-50%,-50%)}
+.panel{position:absolute;bottom:12px;background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:6px;pointer-events:none;text-align:center;font-size:12px;color:var(--mut)}
+#slicebox{right:12px}#slice{width:170px;height:170px;display:block}
+#legend{left:12px}#wheel{width:74px;height:74px;display:block;margin:auto}
+.term{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px}
+.term label{display:block;color:var(--mut);font-size:12px}
+#modal{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:16px;z-index:10}
+#modal[hidden],[hidden]{display:none!important}
+#gallery{display:grid;grid-template-columns:40px repeat(13,minmax(56px,1fr));gap:3px;min-width:800px;text-align:center;color:var(--mut)}
+#gallery canvas{width:100%;cursor:pointer;border:1px solid var(--line);border-radius:6px}
+textarea{width:100%;height:65vh;background:#0a0d13;color:var(--ink);border:1px solid var(--line);font:12px ui-monospace,monospace}
+@media(max-width:800px){#app{display:block;height:auto}#stage{height:75vh}aside{border:0}#slice{width:110px;height:110px}#wheel{width:50px;height:50px}#eq{font-size:11px;max-height:30%}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="app">
+ <main id="stage">
+  <div id="eq" aria-live="polite"></div>
+  <div class="panel" id="legend"><canvas id="wheel" width="148" height="148"></canvas><span id="legtext"></span></div>
+  <div class="panel" id="slicebox"><canvas id="slice" width="340" height="340"></canvas><span id="slicetext"></span></div>
+ </main>
+ <aside>
+  <section><h2>Mode</h2><div class="row" id="modeRow"></div></section>
+  <section id="single"><h2>Quantum numbers</h2>
+   <div class="step"><i>ℓ</i><button data-step="l,-1" aria-label="decrease l">−</button><input type="range" id="l" min="0" max="6" aria-label="l"><button data-step="l,1" aria-label="increase l">+</button></div>
+   <div class="step"><i>m</i><button data-step="m,-1" aria-label="decrease m">−</button><input type="range" id="m" aria-label="m"><button data-step="m,1" aria-label="increase m">+</button></div>
+   <div id="lm"></div></section>
+  <section id="super" hidden><h2>Superposition</h2><div id="terms"></div>
+   <div class="row"><button id="addTerm"></button><button id="evolve" aria-pressed="false">Time evolution</button><button id="rewind">t = 0</button></div>
+   <label>Speed<input type="range" id="speed" min="0.05" max="1.5" step="0.05" value="0.4"></label>
+   <div id="tnote" style="color:var(--mut)"></div></section>
+  <section><h2>Plot type</h2><div class="row" id="plotRow"></div></section>
+  <section><h2>Color</h2><div class="row" id="colorRow"></div></section>
+  <section><h2>Overlays</h2><div class="row" id="toggleRow"></div></section>
+  <section><h2>Mesh segments</h2><div class="row">
+   <label>meridians <select id="nph"><option>25</option><option>50</option><option selected>100</option><option>200</option></select></label>
+   <label>parallels <select id="nth"><option>50</option><option selected>100</option><option>150</option><option>200</option></select></label></div></section>
+  <section class="row"><button id="reset">Reset camera</button><button id="openGallery">Gallery</button><button id="manim">Copy Manim Code</button></section>
+ </aside>
+</div>
+<div id="modal" hidden role="dialog" aria-modal="true">
+ <div class="row" style="margin-bottom:12px"><button id="close">Close</button><span id="mtools" class="row"></span></div>
+ <div id="mbody"></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $=id=>document.getElementById(id);
+
+/* ───────── mathematics ───────── */
+// Normalised associated Legendre N_l^m P_l^m(x), m>=0, Condon–Shortley phase included.
+// Sectoral seed P_m^m, then the stable upward recurrence in l.
+function plm(l,m,x){
+  const s=Math.sqrt(Math.max(0,1-x*x));let p=Math.sqrt(1/(4*Math.PI));
+  for(let k=1;k<=m;k++)p*=-Math.sqrt((2*k+1)/(2*k))*s;
+  if(l===m)return p;
+  let p0=p,p1=x*Math.sqrt(2*m+3)*p;
+  for(let n=m+2;n<=l;n++){
+    const a=Math.sqrt((4*n*n-1)/(n*n-m*m)),b=Math.sqrt(((n-1)**2-m*m)/(4*(n-1)**2-1));
+    [p0,p1]=[p1,a*(x*p1-b*p0)];
+  }
+  return p1;
+}
+// theta part of Y_l^m for any sign of m: Y_l^{-m} = (-1)^m conj(Y_l^m)
+const thetaPart=(l,m,th)=>plm(l,Math.abs(m),Math.cos(th))*(m<0&&m%2?-1:1);
+
+/* ───────── state ───────── */
+const S={mode:'single',l:3,m:2,plot:'abs',color:'phase',t:0,evolve:false,
+  terms:[{l:1,m:0,a:1,d:0},{l:2,m:1,a:1,d:0}],show:{grid:true,nodes:false,sphere:false,slice:true}};
+const PLOTS={sphere:'Sphere',abs:'Complex surface |Y|',sq:'Density |Y|²',real:'Real surface',re:'Re Y',im:'Im Y'};
+
+// Active terms as {l,m,cr,ci}, normalised; repeated (l,m) are added coherently.
+function activeTerms(){
+  if(S.mode==='single')return [{l:S.l,m:S.m,cr:1,ci:0}];
+  const map=new Map();
+  for(const {l,m,a,d} of S.terms){
+    const k=l+','+m,e=map.get(k)||{l,m,cr:0,ci:0},p=d*Math.PI/180;
+    e.cr+=a*Math.cos(p);e.ci+=a*Math.sin(p);map.set(k,e);
+  }
+  const list=[...map.values()],n=Math.hypot(...list.flatMap(e=>[e.cr,e.ci]));
+  return n<1e-9?[]:list.map(e=>({...e,cr:e.cr/n,ci:e.ci/n}));
+}
+// Which (l,m) is really evaluated, and which part of it is kept.
+// "Real surface" follows the Polytechnique convention: m>0 → Re Y_l^|m|, m<0 → Im Y_l^|m|.
+function resolve(){
+  let T=activeTerms(),part=S.plot==='re'?'re':S.plot==='im'?'im':null;
+  if(S.plot==='real'){
+    part=S.mode==='single'&&S.m<0?'im':'re';
+    if(S.mode==='single')T=[{l:S.l,m:Math.abs(S.m),cr:1,ci:0}];
+  }
+  return {T,part};
+}
+// Time evolution for a rigid rotor: E_l = ħ² l(l+1)/2I, with τ = ħt/2I
+const coef=(e)=>{const q=S.mode==='super'?-e.l*(e.l+1)*S.t:0,c=Math.cos(q),s=Math.sin(q);return [e.cr*c-e.ci*s,e.cr*s+e.ci*c];};
+function psi(R,th,ph){
+  let re=0,im=0;
+  for(const e of R.T){
+    const [a,b]=coef(e),v=thetaPart(e.l,e.m,th),c=v*Math.cos(e.m*ph),s=v*Math.sin(e.m*ph);
+    re+=a*c-b*s;im+=a*s+b*c;
+  }
+  return R.part==='re'?[re,0]:R.part==='im'?[im,0]:[re,im];
+}
+const magnitude=(re,im)=>S.plot==='sq'?re*re+im*im:Math.hypot(re,im);
+// Fixed radial scale (upper bound over phi and t), so shapes do not pulse while evolving
+function scaleOf(R){
+  let max=0;
+  for(let i=0;i<=360;i++){
+    const th=Math.PI*i/360,s=R.T.reduce((a,e)=>a+Math.hypot(e.cr,e.ci)*Math.abs(thetaPart(e.l,e.m,th)),0);
+    max=Math.max(max,S.plot==='sq'?s*s:s);
+  }
+  if(R.part==='im'&&R.T.every(e=>e.m===0&&Math.abs(e.ci)<1e-12&&(S.mode==='single'||e.l===0)))return 0;
+  return max;
+}
+// Colour of a value, as [r,g,b] in 0..1. Phase wheel: positive real = cyan, negative = red.
+const tmp=new THREE.Color(),indigo=new THREE.Color('#4b0082'),orchid=new THREE.Color('#ba55d3');
+function colorOf(re,im,rel){
+  const mag=Math.hypot(re,im),cos=mag>1e-12?re/mag:1;
+  if(S.color==='phase')tmp.setHSL((Math.atan2(im,re)/(2*Math.PI)+1.5)%1,.85,.56,THREE.SRGBColorSpace);
+  else if(S.color==='orchid')tmp.lerpColors(indigo,orchid,(cos+1)/2).multiplyScalar(.7+.6*rel);
+  else tmp.set(cos>=0?'#3d8bfd':'#ff6b5e');
+  const o=tmp.getRGB({},THREE.SRGBColorSpace);return [o.r,o.g,o.b];
+}
+
+/* ───────── scene ───────── */
+const stage=$('stage'),renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));stage.prepend(renderer.domElement);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(38,1,.1,100);
+camera.up.set(0,0,1);const HOME=new THREE.Vector3(5.7,3.9,3);camera.position.copy(HOME);
+const controls=new OrbitControls(camera,renderer.domElement);
+Object.assign(controls,{enableDamping:true,enablePan:false,minDistance:3,maxDistance:16});
+
+const material=new THREE.ShaderMaterial({side:THREE.DoubleSide,
+  uniforms:{grid:{value:.3},lit:{value:1}},
+  vertexShader:`attribute vec3 col;attribute vec2 ang;varying vec3 vC,vN,vV;varying vec2 vA;
+  void main(){vC=col;vA=ang;vN=normalMatrix*normal;vec4 mv=modelViewMatrix*vec4(position,1.);vV=-mv.xyz;gl_Position=projectionMatrix*mv;}`,
+  fragmentShader:`uniform float grid,lit;varying vec3 vC,vN,vV;varying vec2 vA;
+  float ln(float x){return 1.-smoothstep(0.,1.4,abs(fract(x-.5)-.5)/max(fwidth(x),1e-5));}
+  void main(){vec3 n=normalize(vN+1e-6),v=normalize(vV);if(dot(n,v)<0.)n=-n;
+    vec3 L=normalize(vec3(.4,.7,.8));float d=max(dot(n,L),0.),f=max(dot(n,v),0.);
+    vec3 c=mix(vC,vC*(.4+.55*d+.25*f)+.18*pow(max(dot(n,normalize(L+v)),0.),24.),lit);
+    c=mix(c,vec3(1.),grid*max(ln(vA.x*18.),ln(vA.y*24.))*(lit>.5?1.:max(vC.r,max(vC.g,vC.b))));
+    gl_FragColor=vec4(c,1.);}`});
+
+function makeGeometry(nt,np){
+  const g=new THREE.BufferGeometry(),n=(nt+1)*(np+1),idx=[],ang=new Float32Array(2*n);
+  for(let i=0;i<nt;i++)for(let j=0;j<np;j++){const a=i*(np+1)+j,b=a+np+1;idx.push(a,b,a+1,b,b+1,a+1);}
+  for(let i=0,k=0;i<=nt;i++)for(let j=0;j<=np;j++){ang[k++]=i/nt;ang[k++]=j/np;}
+  g.setIndex(idx);g.setAttribute('ang',new THREE.BufferAttribute(ang,2));
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(3*n),3));
+  g.setAttribute('col',new THREE.BufferAttribute(new Float32Array(3*n),3));
+  g.userData={nt,np};return g;
+}
+// Fill position/colour arrays. Legendre values are cached per parallel, so time evolution stays cheap.
+function fill(g,R,pos,col){
+  const {nt,np}=g.userData,max=scaleOf(R),sphere=S.plot==='sphere';
+  const C=R.T.map(e=>({m:e.m,c:coef(e),v:Array.from({length:nt+1},(_,i)=>thetaPart(e.l,e.m,Math.PI*i/nt)),
+    cos:Array.from({length:np+1},(_,j)=>Math.cos(e.m*2*Math.PI*j/np)),sin:Array.from({length:np+1},(_,j)=>Math.sin(e.m*2*Math.PI*j/np))}));
+  for(let i=0,k=0;i<=nt;i++){
+    const th=Math.PI*i/nt,st=Math.sin(th),ct=Math.cos(th);
+    for(let j=0;j<=np;j++,k+=3){
+      let re=0,im=0;
+      for(const t of C){const v=t.v[i],c=v*t.cos[j],s=v*t.sin[j];re+=t.c[0]*c-t.c[1]*s;im+=t.c[0]*s+t.c[1]*c;}
+      if(R.part){re=R.part==='re'?re:im;im=0;}
+      const rel=max?magnitude(re,im)/max:0,r=sphere?(max?1.3:0):1.55*rel,ph=2*Math.PI*j/np;
+      pos[k]=r*st*Math.cos(ph);pos[k+1]=r*st*Math.sin(ph);pos[k+2]=r*ct;
+      const rgb=colorOf(re,im,rel),b=sphere?rel:1;
+      col[k]=rgb[0]*b;col[k+1]=rgb[1]*b;col[k+2]=rgb[2]*b;
+    }
+  }
+}
+let mesh=new THREE.Mesh(makeGeometry(100,100),material),target={},morph=0;scene.add(mesh);
+function rebuild(animate=true){
+  const nt=+$('nth').value,np=+$('nph').value,g=mesh.geometry;
+  if(g.userData.nt!==nt||g.userData.np!==np){g.dispose();mesh.geometry=makeGeometry(nt,np);animate=false;}
+  const a=mesh.geometry.attributes,n=a.position.array.length;
+  if(!target.pos||target.pos.length!==n)target={pos:new Float32Array(n),col:new Float32Array(n)};
+  fill(mesh.geometry,resolve(),target.pos,target.col);
+  morph=animate?1:0;if(!animate)apply(1);
+}
+function apply(k){
+  const a=mesh.geometry.attributes;
+  for(const [arr,to] of [[a.position.array,target.pos],[a.col.array,target.col]])for(let i=0;i<arr.length;i++)arr[i]+=(to[i]-arr[i])*k;
+  a.position.needsUpdate=a.col.needsUpdate=true;mesh.geometry.computeVertexNormals();
+}
+
+/* axes, unit sphere, nodal overlay */
+const axisLabels=[];
+for(const [d,name] of [[[1,0,0],'x'],[[0,1,0],'y'],[[0,0,1],'z']]){
+  const v=new THREE.Vector3(...d);
+  scene.add(new THREE.ArrowHelper(v,v.clone().multiplyScalar(-1.9),3.95,0x77829a,.14,.08));
+  const e=document.createElement('span');e.className='axis';katex.render(name,e);stage.appendChild(e);
+  axisLabels.push([e,v.clone().multiplyScalar(2.22)]);
+}
+const unit=new THREE.Mesh(new THREE.SphereGeometry(1,32,20),new THREE.MeshBasicMaterial({color:0x8d97ab,wireframe:true,transparent:true,opacity:.14,depthWrite:false}));
+unit.rotation.x=Math.PI/2;scene.add(unit);
+const nodes=new THREE.Group();scene.add(nodes);
+const nodeMat=new THREE.LineBasicMaterial({color:0xffd166,transparent:true,opacity:.65});
+const onSphere=(th,ph)=>new THREE.Vector3(Math.sin(th)*Math.cos(ph),Math.sin(th)*Math.sin(ph),Math.cos(th)).multiplyScalar(1.75);
+const line=p=>nodes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(p),nodeMat));
+function drawNodes(){
+  nodes.children.forEach(c=>c.geometry.dispose());nodes.clear();
+  unit.visible=S.show.sphere;nodes.visible=S.show.nodes;
+  const {T,part}=resolve();
+  if(S.mode!=='single'||!scaleOf({T,part}))return;
+  const l=T[0].l,m=Math.abs(T[0].m),N=2000;
+  let prev=plm(l,m,Math.cos(1e-4));
+  for(let i=1;i<=N;i++){           // polar cones: sign changes of P_l^m
+    const th=1e-4+(Math.PI-2e-4)*i/N,cur=plm(l,m,Math.cos(th));
+    if(prev*cur<0||(cur===0&&prev!==0)){
+      const ring=Array.from({length:97},(_,j)=>onSphere(th,j*Math.PI/48));
+      line(ring);for(let j=0;j<96;j+=8)line([new THREE.Vector3(),ring[j]]);
+    }
+    prev=cur;
+  }
+  if(part)for(let k=0;k<2*m;k++){  // azimuthal planes: zeros of cos(mφ) or sin(mφ)
+    const ph=(k+(part==='re'?.5:0))*Math.PI/m;
+    line(Array.from({length:49},(_,i)=>onSphere(Math.PI*i/48,ph)));
+  }
+}
+
+/* ───────── φ = 0 slice and colour legend ───────── */
+function drawSlice(){
+  $('slicebox').hidden=!S.show.slice;
+  const c=$('slice').getContext('2d'),R=resolve(),max=scaleOf(R);
+  c.clearRect(0,0,340,340);c.strokeStyle='#2a3347';c.lineWidth=2;
+  c.beginPath();c.moveTo(170,12);c.lineTo(170,328);c.moveTo(12,170);c.lineTo(328,170);c.arc(170,170,140,0,2*Math.PI);c.stroke();
+  c.lineWidth=5;c.lineCap='round';let last=null;
+  for(let i=0;i<=480&&max;i++){    // right half is φ=0, left half is φ=π
+    const a=2*Math.PI*i/480,right=a<=Math.PI,[re,im]=psi(R,right?a:2*Math.PI-a,right?0:Math.PI);
+    const rel=magnitude(re,im)/max,r=140*rel,p=[170+r*Math.sin(a),170-r*Math.cos(a)];
+    const [x,y,z]=colorOf(re,im,rel);
+    if(last){c.strokeStyle=`rgb(${x*255},${y*255},${z*255})`;c.beginPath();c.moveTo(...last);c.lineTo(...p);c.stroke();}
+    last=p;
+  }
+  c.fillStyle='#94a0b8';c.font='22px system-ui';c.fillText('z',178,30);c.fillText('φ=0',288,162);c.fillText('φ=π',14,162);
+  $('slicetext').textContent='φ = 0 slice · radius '+(S.plot==='sq'?'|ψ|²':'|ψ|');
+}
+function drawLegend(){
+  const c=$('wheel').getContext('2d');c.clearRect(0,0,148,148);
+  for(let i=0;i<120;i++){
+    const a=2*Math.PI*i/120,[r,g,b]=colorOf(Math.cos(a),Math.sin(a),.7);
+    c.strokeStyle=`rgb(${r*255},${g*255},${b*255})`;c.lineWidth=22;
+    c.beginPath();c.arc(74,74,54,-a-.04,-a+.04);c.stroke();
+  }
+  c.fillStyle='#e8ecf4';c.font='24px system-ui';c.textAlign='center';c.fillText('0',107,82);c.fillText('π',42,82);
+  $('legtext').textContent=(S.color==='phase'?'color = arg ψ':'color = sign of Re ψ')+(S.plot==='sphere'?' · brightness = |ψ|':'');
+}
+
+/* ───────── exact formulae ───────── */
+const fact=n=>n<2?1:n*fact(n-1),gcd=(a,b)=>b?gcd(b,a%b):Math.abs(a);
+function splitSquare(n){let out=1;for(let p=2;p*p<=n;p++)while(n%(p*p)===0){n/=p*p;out*=p;}return [out,n];}
+// Y_l^m = sign · (a/b) sqrt(c/(dπ)) · sin^|m|θ · (integer polynomial in cosθ) · e^{imφ}
+function exactY(l,m){
+  const k=Math.abs(m),terms=[];
+  for(let j=0;2*j<=l-k;j++){       // k-th derivative of P_l, times 2^l
+    const p=l-2*j;
+    terms.push({p:p-k,c:(j%2?-1:1)*fact(2*l-2*j)/(fact(j)*fact(l-j)*fact(p-k))});
+  }
+  const g=terms.reduce((a,t)=>gcd(a,t.c),0);
+  let num=g*g*(2*l+1)*fact(l-k),den=4**l*4*fact(l+k);
+  const h=gcd(num,den);num/=h;den/=h;
+  const [a,c]=splitSquare(num),[b,d]=splitSquare(den),r=gcd(a,b);
+  const top=a/r,bot=b/r;
+  const pre=(bot>1?`\\tfrac{${top}}{${bot}}`:top>1?`${top}`:'')+`\\sqrt{\\tfrac{${c}}{${d>1?d:''}\\pi}}`;
+  const poly=terms.map((t,i)=>{
+    const v=t.c/g,x=t.p===0?'':t.p===1?'\\cos\\theta':`\\cos^{${t.p}}\\theta`,n=Math.abs(v)===1&&x?'':Math.abs(v);
+    return (v<0?'-':i?'+':'')+n+x;
+  }).join('');
+  const sin=k===0?'':k===1?'\\sin\\theta\\,':`\\sin^{${k}}\\theta\\,`;
+  const body=poly==='1'?'':terms.length>1?`\\left(${poly}\\right)`:poly;
+  const exp=m===0?'':`\\,e^{${m===1?'':m===-1?'-':m}i\\varphi}`;
+  return (m>0&&m%2?'-':'')+pre+'\\,'+sin+body+exp;
+}
+const num=x=>(Math.abs(x)<5e-4?0:x).toFixed(3).replace(/\.?0+$/,'');
+function equationTex(){
+  const sym=(l,m)=>`Y_{${l}}^{${m}}`;
+  if(S.mode==='super'){
+    const T=activeTerms();
+    if(!T.length)return ['\\psi=0'];
+    const body=T.map(e=>{
+      const a=Math.hypot(e.cr,e.ci),d=Math.atan2(e.ci,e.cr)*180/Math.PI;
+      return num(a)+(Math.abs(d)>.05?`\\,e^{${num(d)}^\\circ i}`:'')+`\\,${sym(e.l,e.m)}`+(S.evolve||S.t?`\\,e^{-iE_{${e.l}}t/\\hbar}`:'');
+    });
+    return [`\\psi(\\theta,\\varphi,t)=${body.join('+')}`,...T.map(e=>`${sym(e.l,e.m)}=${exactY(e.l,e.m)}`),
+      ...(S.evolve||S.t?['E_l=\\hbar^2 l(l+1)/2I']:[])];
+  }
+  const {l,m}=S,k=Math.abs(m),out=[
+    `${sym(l,m)}(\\theta,\\varphi)=\\sqrt{\\frac{${2*l+1}}{4\\pi}\\frac{${l-m}!}{${l+m}!}}\\;P_{${l}}^{${m}}(\\cos\\theta)\\,e^{${m}i\\varphi}`,
+    `=${exactY(l,m)}`];
+  if(S.plot==='real')out.push(m===0?`\\text{shown: }${sym(l,0)}`:`\\text{shown: }\\mathrm{${m<0?'Im':'Re'}}\\,${sym(l,k)}`);
+  else if(S.plot==='re'||S.plot==='im')out.push(`\\text{shown: }\\mathrm{${S.plot==='re'?'Re':'Im'}}\\,${sym(l,m)}`);
+  return out;
+}
+function drawEquation(){
+  const el=$('eq');el.replaceChildren(...equationTex().map(t=>{const d=document.createElement('div');katex.render(t,d,{displayMode:true,throwOnError:false});return d;}));
+  const R=resolve();
+  if(!scaleOf(R)){const s=document.createElement('small');s.textContent='This quantity is zero everywhere, so there is no surface to draw.';el.appendChild(s);}
+}
+
+/* ───────── controls ───────── */
+function choices(id,items,current,pick){
+  $(id).replaceChildren(...Object.entries(items).map(([k,label])=>{
+    const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',current(k));b.onclick=()=>{pick(k);update();};return b;
+  }));
+}
+function syncUI(){
+  choices('modeRow',{single:'Single Yℓm',super:'Superposition'},k=>k===S.mode,k=>{S.mode=k;S.t=0;S.evolve=false;});
+  choices('plotRow',PLOTS,k=>k===S.plot,k=>S.plot=k);
+  choices('colorRow',{phase:'Phase wheel',orchid:'Indigo–Magenta',sign:'Blue / red sign'},k=>k===S.color,k=>S.color=k);
+  choices('toggleRow',{grid:'Grid lines',nodes:'Nodal cones / planes',sphere:'Unit sphere',slice:'φ = 0 slice'},k=>S.show[k],k=>S.show[k]=!S.show[k]);
+  $('single').hidden=S.mode!=='single';$('super').hidden=S.mode!=='super';
+  $('l').value=S.l;$('m').min=-S.l;$('m').max=S.l;$('m').value=S.m;$('lm').textContent=`ℓ = ${S.l}, m = ${S.m}`;
+  $('evolve').setAttribute('aria-pressed',S.evolve);
+  $('addTerm').textContent=S.terms.length<3?'Add third state':'Remove third state';
+  const ls=new Set(activeTerms().map(e=>e.l));
+  $('tnote').textContent=(ls.size<2?'All terms share one ℓ, so |ψ|² does not change in time. ':'')+'Energies are those of a rigid rotor.'+(S.show.nodes?' Nodal overlay applies to single states only.':'');
+}
+function buildTerms(){
+  $('terms').replaceChildren(...S.terms.map((t,i)=>{
+    const d=document.createElement('div');d.className='term';
+    const opts=(a,b,v)=>Array.from({length:b-a+1},(_,n)=>`<option ${a+n===v?'selected':''}>${a+n}</option>`).join('');
+    d.innerHTML=`<div class="row"><b>c<sub>${i+1}</sub></b> ℓ <select data-k="l">${opts(0,6,t.l)}</select> m <select data-k="m">${opts(-t.l,t.l,t.m)}</select></div>
+    <label>amplitude <b>${t.a}</b><input type="range" data-k="a" min="0" max="1" step="0.05" value="${t.a}"></label>
+    <label>phase <b>${t.d}°</b><input type="range" data-k="d" min="-180" max="180" step="5" value="${t.d}"></label>`;
+    d.querySelectorAll('[data-k]').forEach(e=>e.oninput=()=>{
+      const k=e.dataset.k;t[k]=+e.value;t.m=Math.max(-t.l,Math.min(t.l,t.m));
+      if(k==='l')buildTerms();else if(k!=='m')e.previousElementSibling.textContent=e.value+(k==='d'?'°':'');
+      update(false);
+    });
+    return d;
+  }));
+}
+function update(animate=true){
+  material.uniforms.grid.value=S.show.grid?.3:0;material.uniforms.lit.value=S.plot==='sphere'?0:1;
+  syncUI();rebuild(animate);drawNodes();drawSlice();drawLegend();drawEquation();
+}
+function setLM(l,m){S.l=Math.max(0,Math.min(6,l));S.m=Math.max(-S.l,Math.min(S.l,m));update();}
+$('l').oninput=e=>setLM(+e.target.value,S.m);$('m').oninput=e=>setLM(S.l,+e.target.value);
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const [k,d]=b.dataset.step.split(',');setLM(S.l+(k==='l'?+d:0),S.m+(k==='m'?+d:0));});
+$('nth').onchange=$('nph').onchange=()=>update(false);
+$('addTerm').onclick=()=>{if(S.terms.length<3)S.terms.push({l:3,m:-2,a:.5,d:0});else S.terms.pop();buildTerms();update();};
+$('evolve').onclick=()=>{S.evolve=!S.evolve;update(false);};
+$('rewind').onclick=()=>{S.t=0;S.evolve=false;update();};
+$('reset').onclick=()=>{camera.position.copy(HOME);controls.target.set(0,0,0);controls.update();};
+
+/* ───────── gallery: l = 0…6 against m = −6…6 ───────── */
+let thumbR=null,gtype='sphere';
+function gallery(){
+  $('mtools').replaceChildren(...['sphere','abs','real'].map(k=>{const b=document.createElement('button');b.textContent=PLOTS[k];b.setAttribute('aria-pressed',k===gtype);b.onclick=()=>{gtype=k;gallery();};return b;}));
+  if(!thumbR){thumbR=new THREE.WebGLRenderer({antialias:true,alpha:true});thumbR.setSize(128,128);}
+  const grid=document.createElement('div');grid.id='gallery';
+  const cell=t=>{const d=document.createElement('div');d.textContent=t;grid.appendChild(d);};
+  cell('ℓ \\ m');for(let m=-6;m<=6;m++)cell(m);
+  const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,1,.1,50);cam.up.set(0,0,1);cam.position.copy(HOME).multiplyScalar(.95);cam.lookAt(0,0,0);
+  const g=makeGeometry(48,64),tm=new THREE.Mesh(g,material.clone());sc.add(tm);
+  tm.material.uniforms.grid.value=0;tm.material.uniforms.lit.value=gtype==='sphere'?0:1;
+  const keep={...S};S.mode='single';S.plot=gtype;S.color='phase';
+  for(let l=0;l<=6;l++){cell(l);for(let m=-6;m<=6;m++){
+    if(Math.abs(m)>l){cell('');continue;}
+    S.l=l;S.m=m;fill(g,resolve(),g.attributes.position.array,g.attributes.col.array);
+    g.attributes.position.needsUpdate=g.attributes.col.needsUpdate=true;g.computeVertexNormals();g.boundingSphere=null;
+    thumbR.render(sc,cam);
+    const c=document.createElement('canvas');c.width=c.height=128;c.getContext('2d').drawImage(thumbR.domElement,0,0,128,128);
+    c.tabIndex=0;c.title=`ℓ=${l}, m=${m}`;
+    c.onclick=c.onkeydown=ev=>{if(ev.key&&ev.key!=='Enter')return;$('modal').hidden=true;S.mode='single';S.plot=gtype;setLM(l,m);scrollTo(0,0);};
+    grid.appendChild(c);
+  }}
+  Object.assign(S,keep);g.dispose();tm.material.dispose();
+  $('mbody').replaceChildren(grid);$('modal').hidden=false;
+}
+$('openGallery').onclick=gallery;$('close').onclick=()=>$('modal').hidden=true;
+addEventListener('keydown',e=>{if(e.key==='Escape')$('modal').hidden=true;});
+
+/* ───────── Manim export ───────── */
+function manimCode(){
+  const R=resolve(),sphere=S.plot==='sphere',f=x=>Number(x.toFixed(10));
+  const terms=R.T.map(e=>{const [a,b]=coef(e);return `    (${e.l}, ${e.m}, complex(${f(a)}, ${f(b)})),`;}).join('\n');
+  const title=S.mode==='single'?(R.part?`\\mathrm{${R.part==='re'?'Re':'Im'}}\\,`:'')+`Y_{${R.T[0].l}}^{${R.T[0].m}}(\\theta,\\varphi)`
+    :(R.part?`\\mathrm{${R.part==='re'?'Re':'Im'}}\\,`:'')+'\\psi = '+R.T.map(e=>{const [a,b]=coef(e);return `(${num(a)}${b<0?'-':'+'}${num(Math.abs(b))}i)\\,Y_{${e.l}}^{${e.m}}`;}).join('+');
+  const col={phase:'    return ManimColor.from_hsv((((np.angle(v) / TAU) + 0.5) % 1, 0.85, 0.95))',
+    orchid:'    c = np.cos(np.angle(v))\n    return interpolate_color(ManimColor("#4B0082"), ManimColor("#BA55D3"), (c + 1) / 2)',
+    sign:'    return ManimColor("#3D8BFD") if v.real >= 0 else ManimColor("#FF6B5E")'}[S.color];
+  return `# Render with:  manim -qh spherical_harmonic.py SphericalHarmonic
+import numpy as np
+from manim import *
+
+TERMS = [  # (l, m, complex coefficient)
+${terms}
+]
+PART = ${R.part?`"${R.part}"`:'None'}   # None, "re" or "im"
+
+def legendre(l, m, x):
+    """Normalised associated Legendre function (Condon-Shortley), m >= 0."""
+    s = np.sqrt(max(0.0, 1 - x * x))
+    p = np.sqrt(1 / (4 * np.pi))
+    for k in range(1, m + 1):
+        p *= -np.sqrt((2 * k + 1) / (2 * k)) * s
+    if l == m:
+        return p
+    p0, p1 = p, x * np.sqrt(2 * m + 3) * p
+    for n in range(m + 2, l + 1):
+        a = np.sqrt((4 * n * n - 1) / (n * n - m * m))
+        b = np.sqrt(((n - 1) ** 2 - m * m) / (4 * (n - 1) ** 2 - 1))
+        p0, p1 = p1, a * (x * p1 - b * p0)
+    return p1
+
+def psi(theta, phi):
+    total = 0j
+    for l, m, c in TERMS:
+        sign = -1 if (m < 0 and m % 2) else 1
+        total += c * sign * legendre(l, abs(m), np.cos(theta)) * np.exp(1j * m * phi)
+    if PART == "re":
+        return complex(total.real, 0)
+    if PART == "im":
+        return complex(total.imag, 0)
+    return total
+
+def magnitude(v):
+    return abs(v)${S.plot==='sq'?' ** 2':''}
+
+VMAX = ${f(scaleOf(R)||1)}
+
+def color_of(v):
+${col}
+
+class SphericalHarmonic(ThreeDScene):
+    def construct(self):
+        self.camera.background_color = "#0E1117"
+
+        def point(theta, phi):
+            r = ${sphere?'1.8':'2.6 * magnitude(psi(theta, phi)) / VMAX'}
+            return r * np.array([np.sin(theta) * np.cos(phi),
+                                 np.sin(theta) * np.sin(phi),
+                                 np.cos(theta)])
+
+        surface = Surface(point, u_range=[0, PI], v_range=[0, TAU],
+                          resolution=(48, 96), stroke_width=0.3, stroke_color=WHITE,
+                          fill_opacity=1, checkerboard_colors=False)
+
+        # colour each face from the value of psi at its centre
+        for face in surface:
+            x, y, z = face.get_center()
+            rho = np.sqrt(x * x + y * y + z * z)
+            if rho < 1e-6:
+                continue
+            v = psi(np.arccos(np.clip(z / rho, -1, 1)), np.arctan2(y, x))
+            color = color_of(v)
+${sphere?'            color = interpolate_color(BLACK, color, min(1, abs(v) / VMAX))\n':''}            face.set_fill(color, opacity=1)
+
+        axes = ThreeDAxes(x_range=[-3.5, 3.5], y_range=[-3.5, 3.5], z_range=[-3.5, 3.5],
+                          x_length=7, y_length=7, z_length=7)
+        title = MathTex(r"${title}").to_corner(UL)
+
+        self.set_camera_orientation(phi=70 * DEGREES, theta=35 * DEGREES)
+        self.add_fixed_in_frame_mobjects(title)
+        self.play(Create(axes), Write(title))
+        self.play(FadeIn(surface), run_time=2)
+        self.begin_ambient_camera_rotation(rate=0.3)
+        self.wait(8)
+`;
+}
+$('manim').onclick=async()=>{
+  const code=manimCode(),area=document.createElement('textarea');area.value=code;area.readOnly=true;
+  const note=document.createElement('span');
+  $('mtools').replaceChildren(note);$('mbody').replaceChildren(area);$('modal').hidden=false;
+  try{await navigator.clipboard.writeText(code);note.textContent='Copied to clipboard.';}
+  catch{area.select();note.textContent='Select all and copy the code below.';}
+};
+
+/* ───────── loop ───────── */
+function resize(){
+  const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h);
+  camera.aspect=w/h;camera.zoom=Math.min(1,w/h*.95);camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(S.mode==='super'&&S.evolve){S.t+=dt*+$('speed').value;rebuild(false);drawSlice();}
+  else if(morph>0){morph=Math.max(0,morph-dt/.6);apply(morph?Math.min(1,dt*9):1);}
+  controls.update();renderer.render(scene,camera);
+  const w=stage.clientWidth,h=stage.clientHeight;
+  for(const [e,p] of axisLabels){const q=p.clone().project(camera);e.style.left=(q.x+1)/2*w+'px';e.style.top=(1-q.y)/2*h+'px';}
+  requestAnimationFrame(frame);
+}
+buildTerms();resize();update(false);requestAnimationFrame(frame);
+window.__app={S,update,manimCode,exactY,plm,buildTerms};   // handy from the browser console
+</script></body></html>
